@@ -9,7 +9,7 @@ from safetensors import safe_open
 from safetensors.torch import save_file
 import torch
 
-from infer.models.qwen3 import load_input_rmsnorm, open_qwen3_checkpoint
+from infer.models.qwen3 import open_qwen3_checkpoint
 
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -34,13 +34,14 @@ class Qwen3RMSNormTests(unittest.TestCase):
                 {f"model.layers.{index}.input_layernorm.weight": weight for index, weight in layer_weights.items()},
                 model_dir / "model.safetensors",
             )
-            for index, weight in layer_weights.items():
-                with self.subTest(layer=index):
-                    norm = load_input_rmsnorm(model_dir, index)
-                    expected = inputs / math.sqrt(13.0) * weight
-                    torch.testing.assert_close(norm(inputs), expected)
-            with self.assertRaises(IndexError):
-                load_input_rmsnorm(model_dir, 3)
+            with open_qwen3_checkpoint(model_dir) as checkpoint:
+                for index, weight in layer_weights.items():
+                    with self.subTest(layer=index):
+                        norm = checkpoint.load_input_rmsnorm(index)
+                        expected = inputs / math.sqrt(13.0) * weight
+                        torch.testing.assert_close(norm(inputs), expected)
+                with self.assertRaises(IndexError):
+                    checkpoint.load_input_rmsnorm(3)
 
     def test_matches_transformers_on_cuda(self) -> None:
         if not (MODEL_DIR / "model.safetensors").is_file() or not REFERENCE.is_file():

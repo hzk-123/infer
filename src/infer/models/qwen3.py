@@ -80,23 +80,3 @@ def open_qwen3_checkpoint(
     """Open the checkpoint once while constructing one or more model modules."""
     with safe_open(model_dir / "model.safetensors", framework="pt", device="cpu") as weights:
         yield Qwen3Checkpoint(model_dir, weights, device=device, dtype=dtype)
-
-
-def load_token_embedding(
-    model_dir: Path, *, device: torch.device | str = "cpu", dtype: torch.dtype | None = None
-) -> torch.nn.Embedding:
-    """Load a standalone Qwen3 input embedding."""
-    with open_qwen3_checkpoint(model_dir, device=device, dtype=dtype) as checkpoint:
-        return checkpoint.load_token_embedding()
-
-
-def load_input_rmsnorm(
-    model_dir: Path,
-    layer_idx: int,
-    *,
-    device: torch.device | str = "cpu",
-    dtype: torch.dtype | None = None,
-) -> RMSNorm:
-    """Load a standalone input RMSNorm for one Qwen3 decoder layer."""
-    with open_qwen3_checkpoint(model_dir, device=device, dtype=dtype) as checkpoint:
-        return checkpoint.load_input_rmsnorm(layer_idx)
