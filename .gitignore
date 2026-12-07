@@ -1,0 +1,28 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Python and CUDA build artifacts
+/build/
+/dist/
+*.o
+*.so
+*.cubin
+*.ptx
+
+# Local models and experiment artifacts
+/checkpoints/
+/.cache/
+*.safetensors
+*.nsys-rep
+*.ncu-rep
+
+# Local configuration
+.env
+.env.*
+!.env.example
