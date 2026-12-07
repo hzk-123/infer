@@ -1,6 +1,6 @@
 """Qwen3 checkpoint adapter."""
 
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from functools import cached_property
@@ -76,7 +76,7 @@ class Qwen3Checkpoint:
 @contextmanager
 def open_qwen3_checkpoint(
     model_dir: Path, *, device: torch.device | str = "cpu", dtype: torch.dtype | None = None
-) -> Iterator[Qwen3Checkpoint]:
+) -> Generator[Qwen3Checkpoint, None, None]:
     """Open the checkpoint once while constructing one or more model modules."""
     with safe_open(model_dir / "model.safetensors", framework="pt", device="cpu") as weights:
         yield Qwen3Checkpoint(model_dir, weights, device=device, dtype=dtype)
