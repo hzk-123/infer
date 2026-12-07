@@ -9,7 +9,7 @@ from safetensors import safe_open
 from safetensors.torch import save_file
 import torch
 
-from infer.models.qwen3 import Qwen3Config, load_input_rmsnorm, load_token_embedding
+from infer.models.qwen3 import load_input_rmsnorm, open_qwen3_checkpoint
 
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -50,7 +50,6 @@ class Qwen3RMSNormTests(unittest.TestCase):
 
         from transformers import AutoModelForCausalLM
 
-        config = Qwen3Config.from_directory(MODEL_DIR)
         device = torch.device("cuda:0")
         with safe_open(REFERENCE, framework="pt") as reference:
             input_ids = reference.get_tensor("input_ids").to(device)
@@ -61,13 +60,15 @@ class Qwen3RMSNormTests(unittest.TestCase):
             trust_remote_code=False,
             use_safetensors=True,
         ).eval()
-        embedding = load_token_embedding(MODEL_DIR, device=device, dtype=torch.bfloat16)
+        with open_qwen3_checkpoint(MODEL_DIR, device=device, dtype=torch.bfloat16) as checkpoint:
+            config = checkpoint.config
+            embedding = checkpoint.load_token_embedding()
+            norms = {index: checkpoint.load_input_rmsnorm(index) for index in (0, config.num_hidden_layers - 1)}
 
         with torch.inference_mode():
             inputs = embedding(input_ids)
-            for index in (0, config.num_hidden_layers - 1):
+            for index, norm in norms.items():
                 with self.subTest(layer=index):
-                    norm = load_input_rmsnorm(MODEL_DIR, index, device=device, dtype=torch.bfloat16)
                     standard_norm = standard.model.layers[index].input_layernorm.to(device)
                     actual = norm(inputs)
                     expected = standard_norm(inputs)

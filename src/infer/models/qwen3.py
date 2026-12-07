@@ -1,6 +1,9 @@
 """Qwen3 checkpoint adapter."""
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
+from functools import cached_property
 import json
 from pathlib import Path
 
@@ -35,17 +38,56 @@ class RMSNorm(torch.nn.Module):
         return self.weight * normalized.to(hidden_states.dtype)
 
 
-def _load_weight(model_dir: Path, key: str) -> torch.Tensor:
-    with safe_open(model_dir / "model.safetensors", framework="pt", device="cpu") as checkpoint:
-        return checkpoint.get_tensor(key)
+class Qwen3Checkpoint:
+    """A shared reader for building Qwen3 modules in one loading session."""
+
+    def __init__(
+        self,
+        model_dir: Path,
+        weights: safe_open,
+        *,
+        device: torch.device | str,
+        dtype: torch.dtype | None,
+    ) -> None:
+        self._model_dir = model_dir
+        self._weights = weights
+        self._device = device
+        self._dtype = dtype
+
+    @cached_property
+    def config(self) -> Qwen3Config:
+        return Qwen3Config.from_directory(self._model_dir)
+
+    def load_token_embedding(self) -> torch.nn.Embedding:
+        weight = self._weights.get_tensor("model.embed_tokens.weight")
+        return torch.nn.Embedding.from_pretrained(weight.to(device=self._device, dtype=self._dtype))
+
+    def load_input_rmsnorm(self, layer_idx: int) -> RMSNorm:
+        config = self.config
+        if not 0 <= layer_idx < config.num_hidden_layers:
+            raise IndexError(f"Layer {layer_idx} is outside the {config.num_hidden_layers}-layer model.")
+        key = f"model.layers.{layer_idx}.input_layernorm.weight"
+        weight = self._weights.get_tensor(key)
+        if weight.shape != (config.hidden_size,):
+            raise ValueError(f"{key} has shape {tuple(weight.shape)}, expected ({config.hidden_size},).")
+        return RMSNorm(weight.to(device=self._device, dtype=self._dtype), config.rms_norm_eps)
+
+
+@contextmanager
+def open_qwen3_checkpoint(
+    model_dir: Path, *, device: torch.device | str = "cpu", dtype: torch.dtype | None = None
+) -> Iterator[Qwen3Checkpoint]:
+    """Open the checkpoint once while constructing one or more model modules."""
+    with safe_open(model_dir / "model.safetensors", framework="pt", device="cpu") as weights:
+        yield Qwen3Checkpoint(model_dir, weights, device=device, dtype=dtype)
 
 
 def load_token_embedding(
     model_dir: Path, *, device: torch.device | str = "cpu", dtype: torch.dtype | None = None
 ) -> torch.nn.Embedding:
-    """Load the input embedding from a single-file Qwen3 checkpoint."""
-    weight = _load_weight(model_dir, "model.embed_tokens.weight")
-    return torch.nn.Embedding.from_pretrained(weight.to(device=device, dtype=dtype))
+    """Load a standalone Qwen3 input embedding."""
+    with open_qwen3_checkpoint(model_dir, device=device, dtype=dtype) as checkpoint:
+        return checkpoint.load_token_embedding()
 
 
 def load_input_rmsnorm(
@@ -55,12 +97,6 @@ def load_input_rmsnorm(
     device: torch.device | str = "cpu",
     dtype: torch.dtype | None = None,
 ) -> RMSNorm:
-    """Load the input RMSNorm for one Qwen3 decoder layer."""
-    config = Qwen3Config.from_directory(model_dir)
-    if not 0 <= layer_idx < config.num_hidden_layers:
-        raise IndexError(f"Layer {layer_idx} is outside the {config.num_hidden_layers}-layer model.")
-    key = f"model.layers.{layer_idx}.input_layernorm.weight"
-    weight = _load_weight(model_dir, key)
-    if weight.shape != (config.hidden_size,):
-        raise ValueError(f"{key} has shape {tuple(weight.shape)}, expected ({config.hidden_size},).")
-    return RMSNorm(weight.to(device=device, dtype=dtype), config.rms_norm_eps)
+    """Load a standalone input RMSNorm for one Qwen3 decoder layer."""
+    with open_qwen3_checkpoint(model_dir, device=device, dtype=dtype) as checkpoint:
+        return checkpoint.load_input_rmsnorm(layer_idx)
