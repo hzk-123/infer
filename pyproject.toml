@@ -1,0 +1,16 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "infer"
+version = "0.1.0"
+description = "A small LLM inference engine for RTX 4090"
+requires-python = ">=3.12"
+dependencies = ["torch", "safetensors"]
+
+[project.optional-dependencies]
+reference = ["transformers==5.19.0"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
